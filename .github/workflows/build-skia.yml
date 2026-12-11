@@ -92,12 +92,11 @@ jobs:
           skia_use_harfbuzz=true
           skia_use_icu=true
 
-          # Use bundled dependencies
+          # Use bundled third-party dependencies
           skia_use_expat=true
           skia_use_system_expat=false
           skia_use_system_icu=false
           skia_use_system_harfbuzz=false
-          skia_use_system_zlib=false
 
           # Features
           skia_enable_pdf=false
