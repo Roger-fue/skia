@@ -1,0 +1,46 @@
+name: Build Skia Windows
+on:
+  workflow_dispatch: # 手动触发，你 fork 之后点 Actions 按钮就能跑
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install depot_tools
+        run: |
+          git clone https://chromium.googlesource.com/chromium/tools/depot_tools.git
+          echo "$env:GITHUB_WORKSPACE\depot_tools" | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: gclient config & sync
+        run: |
+          gclient config https://skia.googlesource.com/skia.git
+          gclient sync
+
+      - name: Build Skia
+        run: |
+          cd skia
+          gn gen out/Release --args="
+            is_official_build=true
+            skia_enable_svg=false
+            skia_enable_pdf=false
+            skia_enable_skparagraph=false
+            skia_use_vulkan=false
+            skia_use_dawn=false
+            skia_use_libwebp=false
+            skia_use_libjpeg_turbo=false
+            skia_use_libpng=true
+          "
+          ninja -C out/Release
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: skia-windows-release
+          path: |
+            skia/out/Release
+            skia/include
