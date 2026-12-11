@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-latest
 
     steps:
-      # 1. Initialize MSVC environment
+      # 1. Initialize MSVC
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -22,27 +22,13 @@ jobs:
         shell: pwsh
         run: |
           git clone --depth 1 --branch main `
-            https://chromium.googlesource.com/skia skia-src
+            https://skia.googlesource.com/skia.git skia-src
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Failed to clone Skia"
+            throw "Skia clone failed"
           }
 
-          cd skia-src
-
-          if (!(Test-Path DEPS)) {
-            throw "DEPS not found"
-          }
-
-          if (!(Test-Path tools/git-sync-deps)) {
-            throw "git-sync-deps not found"
-          }
-
-          if (!(Test-Path bin/fetch-ninja)) {
-            throw "fetch-ninja not found"
-          }
-
-      # 3. Sync dependencies and fetch GN
+      # 3. Sync dependencies
       - name: Sync dependencies
         shell: pwsh
         working-directory: skia-src
@@ -53,11 +39,22 @@ jobs:
             throw "Dependency synchronization failed"
           }
 
+      # 4. Fetch GN
+      - name: Fetch GN
+        shell: pwsh
+        working-directory: skia-src
+        run: |
+          python bin/fetch-gn
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "GN download failed"
+          }
+
           if (!(Test-Path bin/gn.exe)) {
             throw "GN executable not found"
           }
 
-      # 4. Fetch Ninja
+      # 5. Fetch Ninja
       - name: Fetch Ninja
         shell: pwsh
         working-directory: skia-src
@@ -72,7 +69,7 @@ jobs:
             throw "Ninja executable not found"
           }
 
-      # 5. Generate build configuration
+      # 6. Generate build configuration
       - name: GN gen
         shell: pwsh
         working-directory: skia-src
@@ -81,16 +78,47 @@ jobs:
           is_debug=false
           is_official_build=true
           is_component_build=true
+          is_skia_standalone=true
           target_cpu="x64"
+
+          # Core GPU rendering
+          skia_enable_ganesh=true
+          skia_enable_graphite=false
+          skia_use_gl=true
+          skia_use_vulkan=false
+          skia_use_dawn=false
+
+          # Windows font rendering
+          skia_enable_fontmgr_win=true
+          skia_use_harfbuzz=true
+          skia_use_icu=true
+
+          # Disable unnecessary features
+          skia_enable_pdf=false
+          skia_enable_svg=false
+
+          # Disable image codecs
+          skia_use_libpng_decode=false
+          skia_use_libpng_encode=false
+
+          skia_use_libjpeg_turbo_decode=false
+          skia_use_libjpeg_turbo_encode=false
+
+          skia_use_libwebp_decode=false
+          skia_use_libwebp_encode=false
           '@
 
-          & ./bin/gn.exe gen out/Shared "--args=$gnArgs"
+          if (Test-Path out/Shared) {
+            Remove-Item out/Shared -Recurse -Force
+          }
+
+          & ./bin/gn.exe gen out/Shared "--args=$gnArgs" --fail-on-unused-args
 
           if ($LASTEXITCODE -ne 0) {
             throw "GN generation failed"
           }
 
-      # 6. Build Skia DLL
+      # 7. Build Skia
       - name: Build Skia
         shell: pwsh
         working-directory: skia-src
@@ -101,29 +129,33 @@ jobs:
             throw "Skia compilation failed"
           }
 
-      # 7. Verify build outputs
-      - name: Verify artifacts
+      # 8. Verify outputs
+      - name: Verify outputs
         shell: pwsh
         working-directory: skia-src
         run: |
-          $dlls = Get-ChildItem out/Shared -Filter *.dll -Recurse
-          $libs = Get-ChildItem out/Shared -Filter *.lib -Recurse
+          $dlls = @(Get-ChildItem out/Shared -Filter *.dll -Recurse)
+          $libs = @(Get-ChildItem out/Shared -Filter *.lib -Recurse)
 
-          Write-Host "DLL files:"
-          $dlls | ForEach-Object { Write-Host $_.FullName }
+          Write-Host "========== DLL =========="
+          $dlls | ForEach-Object {
+            Write-Host $_.FullName
+          }
 
-          Write-Host "LIB files:"
-          $libs | ForEach-Object { Write-Host $_.FullName }
+          Write-Host "========== LIB =========="
+          $libs | ForEach-Object {
+            Write-Host $_.FullName
+          }
 
           if ($dlls.Count -eq 0) {
-            throw "No DLL files generated"
+            throw "No DLL generated"
           }
 
           if ($libs.Count -eq 0) {
-            throw "No LIB files generated"
+            throw "No LIB generated"
           }
 
-      # 8. Upload artifacts
+      # 9. Upload artifacts
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
