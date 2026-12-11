@@ -1,3 +1,4 @@
+
 name: Build Skia Windows
 
 on:
@@ -10,62 +11,126 @@ jobs:
     runs-on: windows-latest
 
     steps:
-      - name: Clone Skia
-        shell: bash
-        run: |
-          git clone --depth 1 --branch main https://chromium.googlesource.com/skia skia-src
-          cd skia-src
-          echo "PWD=$(pwd)"
-          ls -la
-          test -f DEPS
-          test -f tools/git-sync-deps
-          test -f bin/fetch-gn
-          test -f bin/fetch-ninja
+      # 1. Initialize MSVC environment
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
 
-      - name: Sync dependencies
-        shell: bash
+      # 2. Clone Skia
+      - name: Clone Skia
+        shell: pwsh
         run: |
+          git clone --depth 1 --branch main `
+            https://chromium.googlesource.com/skia skia-src
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to clone Skia"
+          }
+
           cd skia-src
+
+          if (!(Test-Path DEPS)) {
+            throw "DEPS not found"
+          }
+
+          if (!(Test-Path tools/git-sync-deps)) {
+            throw "git-sync-deps not found"
+          }
+
+          if (!(Test-Path bin/fetch-ninja)) {
+            throw "fetch-ninja not found"
+          }
+
+      # 3. Sync dependencies and fetch GN
+      - name: Sync dependencies
+        shell: pwsh
+        working-directory: skia-src
+        run: |
           python tools/git-sync-deps
 
-      - name: Fetch GN
-        shell: bash
-        run: |
-          cd skia-src
-          python bin/fetch-gn
+          if ($LASTEXITCODE -ne 0) {
+            throw "Dependency synchronization failed"
+          }
 
+          if (!(Test-Path bin/gn.exe)) {
+            throw "GN executable not found"
+          }
+
+      # 4. Fetch Ninja
       - name: Fetch Ninja
-        shell: bash
+        shell: pwsh
+        working-directory: skia-src
         run: |
-          cd skia-src
           python bin/fetch-ninja
 
+          if ($LASTEXITCODE -ne 0) {
+            throw "Ninja download failed"
+          }
+
+          if (!(Test-Path third_party/ninja/ninja.exe)) {
+            throw "Ninja executable not found"
+          }
+
+      # 5. Generate build configuration
       - name: GN gen
-        shell: bash
+        shell: pwsh
+        working-directory: skia-src
         run: |
-          cd skia-src
-          ./bin/gn gen out/Release --args="
-            is_debug=false
-            is_official_build=true
-            target_cpu=\"x64\"
-            skia_enable_svg=false
-            skia_enable_pdf=false
-            skia_use_vulkan=false
-            skia_use_dawn=false
-            skia_use_libwebp=false
-            skia_use_libjpeg_turbo=false
-          "
+          $gnArgs = @'
+          is_debug=false
+          is_official_build=true
+          is_component_build=true
+          target_cpu="x64"
+          '@
 
-      - name: Build skia
-        shell: bash
+          & ./bin/gn.exe gen out/Shared "--args=$gnArgs"
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "GN generation failed"
+          }
+
+      # 6. Build Skia DLL
+      - name: Build Skia
+        shell: pwsh
+        working-directory: skia-src
         run: |
-          cd skia-src
-          third_party/ninja/ninja -C out/Release skia
+          & ./third_party/ninja/ninja.exe -C out/Shared skia
 
+          if ($LASTEXITCODE -ne 0) {
+            throw "Skia compilation failed"
+          }
+
+      # 7. Verify build outputs
+      - name: Verify artifacts
+        shell: pwsh
+        working-directory: skia-src
+        run: |
+          $dlls = Get-ChildItem out/Shared -Filter *.dll -Recurse
+          $libs = Get-ChildItem out/Shared -Filter *.lib -Recurse
+
+          Write-Host "DLL files:"
+          $dlls | ForEach-Object { Write-Host $_.FullName }
+
+          Write-Host "LIB files:"
+          $libs | ForEach-Object { Write-Host $_.FullName }
+
+          if ($dlls.Count -eq 0) {
+            throw "No DLL files generated"
+          }
+
+          if ($libs.Count -eq 0) {
+            throw "No LIB files generated"
+          }
+
+      # 8. Upload artifacts
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: skia-windows-release
+          name: skia-windows-x64-shared
           path: |
-            skia-src/out/Release
-            skia-src/include
+            skia-src/out/Shared/
+            skia-src/include/
+            skia-src/modules/
+          if-no-files-found: error
+          retention-days: 7
