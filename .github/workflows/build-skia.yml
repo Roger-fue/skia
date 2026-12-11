@@ -78,7 +78,6 @@ jobs:
           is_debug=false
           is_official_build=true
           is_component_build=true
-          is_skia_standalone=true
           target_cpu="x64"
 
           # Core GPU rendering
