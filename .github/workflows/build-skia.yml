@@ -80,7 +80,7 @@ jobs:
           is_component_build=true
           target_cpu="x64"
 
-          # Core GPU rendering
+          # GPU rendering
           skia_enable_ganesh=true
           skia_enable_graphite=false
           skia_use_gl=true
@@ -92,9 +92,16 @@ jobs:
           skia_use_harfbuzz=true
           skia_use_icu=true
 
-          # Disable unnecessary features
+          # Use bundled dependencies
+          skia_use_expat=true
+          skia_use_system_expat=false
+          skia_use_system_icu=false
+          skia_use_system_harfbuzz=false
+          skia_use_system_zlib=false
+
+          # Features
           skia_enable_pdf=false
-          skia_enable_svg=false
+          skia_enable_svg=true
 
           # Disable image codecs
           skia_use_libpng_decode=false
