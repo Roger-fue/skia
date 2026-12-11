@@ -39,13 +39,18 @@ jobs:
             throw "Dependency synchronization failed"
           }
 
-          $pngHeader = "third_party/externals/libpng/png.h"
+          $headers = @(
+            "third_party/externals/libpng/png.h",
+            "third_party/externals/zlib/zlib.h"
+          )
 
-          if (!(Test-Path $pngHeader)) {
-            throw "Bundled libpng header not found"
+          foreach ($header in $headers) {
+            if (!(Test-Path $header)) {
+              throw "Missing dependency header: $header"
+            }
+
+            Write-Host "Found: $header"
           }
-
-          Write-Host "Bundled libpng found."
 
       # 4. Fetch GN
       - name: Fetch GN
@@ -105,7 +110,11 @@ jobs:
           skia_use_system_expat=false
           skia_use_system_icu=false
           skia_use_system_harfbuzz=false
+
+          # Bundled PNG and ZLIB
           skia_use_system_libpng=false
+          skia_use_system_zlib=false
+          skia_use_zlib=true
 
           # Features
           skia_enable_pdf=false
@@ -132,32 +141,43 @@ jobs:
             throw "GN generation failed"
           }
 
-      # 7. Verify PNG include path
-      - name: Verify PNG configuration
+      # 7. Verify PNG and ZLIB configuration
+      - name: Verify PNG and ZLIB configuration
         shell: pwsh
         working-directory: skia-src
         run: |
-          $gnArgsOutput = & ./bin/gn.exe args out/Shared --list
+          $ninja = "./third_party/ninja/ninja.exe"
 
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to inspect GN arguments"
-          }
-
-          $gnArgsOutput | Select-String "skia_use_system_libpng"
-
-          $ninjaOutput = & ./third_party/ninja/ninja.exe -C out/Shared -t commands
+          $commands = & $ninja -C out/Shared -t commands
 
           if ($LASTEXITCODE -ne 0) {
             throw "Failed to inspect Ninja commands"
           }
 
-          $pngCommands = $ninjaOutput | Select-String "SkPngCodec.cpp|SkPngEncoderImpl.cpp"
+          $pngCommands = @(
+            $commands | Where-Object {
+              $_ -match "third_party/externals/libpng/png\.c"
+            }
+          )
 
-          $pngCommands | ForEach-Object { Write-Host $_.Line }
-
-          if (!($pngCommands -match "externals/libpng")) {
-            throw "PNG include configuration is missing from compile commands"
+          if ($pngCommands.Count -eq 0) {
+            throw "libpng compile command not found"
           }
+
+          $pngCommand = $pngCommands -join "`n"
+
+          Write-Host "========== PNG compile command =========="
+          Write-Host $pngCommand
+
+          if ($pngCommand -notmatch "externals/libpng") {
+            throw "Bundled libpng include path missing"
+          }
+
+          if ($pngCommand -notmatch "externals/zlib") {
+            throw "Bundled zlib include path missing"
+          }
+
+          Write-Host "PNG and ZLIB include paths verified."
 
       # 8. Build Skia
       - name: Build Skia
