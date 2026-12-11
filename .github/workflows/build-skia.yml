@@ -39,11 +39,10 @@ jobs:
             throw "Dependency synchronization failed"
           }
 
-          # Verify bundled libpng
           $pngHeader = "third_party/externals/libpng/png.h"
 
           if (!(Test-Path $pngHeader)) {
-            throw "Bundled libpng not found: $pngHeader"
+            throw "Bundled libpng header not found"
           }
 
           Write-Host "Bundled libpng found."
@@ -106,6 +105,7 @@ jobs:
           skia_use_system_expat=false
           skia_use_system_icu=false
           skia_use_system_harfbuzz=false
+          skia_use_system_libpng=false
 
           # Features
           skia_enable_pdf=false
@@ -118,7 +118,6 @@ jobs:
           # Disable JPEG and WebP
           skia_use_libjpeg_turbo_decode=false
           skia_use_libjpeg_turbo_encode=false
-
           skia_use_libwebp_decode=false
           skia_use_libwebp_encode=false
           '@
@@ -133,7 +132,34 @@ jobs:
             throw "GN generation failed"
           }
 
-      # 7. Build Skia
+      # 7. Verify PNG include path
+      - name: Verify PNG configuration
+        shell: pwsh
+        working-directory: skia-src
+        run: |
+          $gnArgsOutput = & ./bin/gn.exe args out/Shared --list
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to inspect GN arguments"
+          }
+
+          $gnArgsOutput | Select-String "skia_use_system_libpng"
+
+          $ninjaOutput = & ./third_party/ninja/ninja.exe -C out/Shared -t commands
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to inspect Ninja commands"
+          }
+
+          $pngCommands = $ninjaOutput | Select-String "SkPngCodec.cpp|SkPngEncoderImpl.cpp"
+
+          $pngCommands | ForEach-Object { Write-Host $_.Line }
+
+          if (!($pngCommands -match "externals/libpng")) {
+            throw "PNG include configuration is missing from compile commands"
+          }
+
+      # 8. Build Skia
       - name: Build Skia
         shell: pwsh
         working-directory: skia-src
@@ -144,7 +170,7 @@ jobs:
             throw "Skia compilation failed"
           }
 
-      # 8. Verify outputs
+      # 9. Verify outputs
       - name: Verify outputs
         shell: pwsh
         working-directory: skia-src
@@ -170,7 +196,7 @@ jobs:
             throw "No LIB generated"
           }
 
-      # 9. Upload artifacts
+      # 10. Upload artifacts
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
