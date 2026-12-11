@@ -39,6 +39,15 @@ jobs:
             throw "Dependency synchronization failed"
           }
 
+          # Verify bundled libpng
+          $pngHeader = "third_party/externals/libpng/png.h"
+
+          if (!(Test-Path $pngHeader)) {
+            throw "Bundled libpng not found: $pngHeader"
+          }
+
+          Write-Host "Bundled libpng found."
+
       # 4. Fetch GN
       - name: Fetch GN
         shell: pwsh
