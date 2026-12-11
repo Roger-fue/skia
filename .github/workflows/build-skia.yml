@@ -1,46 +1,59 @@
 name: Build Skia Windows
+
 on:
-  workflow_dispatch: # 手动触发，你 fork 之后点 Actions 按钮就能跑
+  workflow_dispatch:
   push:
     branches: [ main ]
 
 jobs:
   build:
     runs-on: windows-latest
+
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install depot_tools
+      - name: Clone official Skia
+        shell: bash
         run: |
-          git clone https://chromium.googlesource.com/chromium/tools/depot_tools.git
-          echo "$env:GITHUB_WORKSPACE\depot_tools" | Out-File -FilePath $env:GITHUB_PATH -Append
+          git clone --depth 1 https://skia.googlesource.com/skia.git skia-src
+          cd skia-src
 
-      - name: gclient config & sync
+      - name: Sync dependencies
+        shell: bash
         run: |
-          gclient config https://skia.googlesource.com/skia.git
-          gclient sync
+          cd skia-src
+          python tools/git-sync-deps
 
-      - name: Build Skia
+      - name: Fetch ninja
+        shell: bash
         run: |
-          cd skia
-          gn gen out/Release --args="
+          cd skia-src
+          python bin/fetch-ninja
+
+      - name: GN gen
+        shell: bash
+        run: |
+          cd skia-src
+          ./bin/gn gen out/Release --args="
+            is_debug=false
             is_official_build=true
+            target_cpu=\"x64\"
             skia_enable_svg=false
             skia_enable_pdf=false
-            skia_enable_skparagraph=false
             skia_use_vulkan=false
             skia_use_dawn=false
             skia_use_libwebp=false
             skia_use_libjpeg_turbo=false
-            skia_use_libpng=true
           "
-          ninja -C out/Release
+
+      - name: Build
+        shell: bash
+        run: |
+          cd skia-src
+          ninja -C out/Release skia
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: skia-windows-release
           path: |
-            skia/out/Release
-            skia/include
+            skia-src/out/Release
+            skia-src/include
