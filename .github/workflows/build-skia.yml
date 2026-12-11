@@ -3,18 +3,24 @@ name: Build Skia Windows
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [main]
 
 jobs:
   build:
     runs-on: windows-latest
 
     steps:
-      - name: Clone official Skia
+      - name: Clone Skia
         shell: bash
         run: |
-          git clone --depth 1 https://skia.googlesource.com/skia.git skia-src
+          git clone --depth 1 --branch main https://chromium.googlesource.com/skia skia-src
           cd skia-src
+          echo "PWD=$(pwd)"
+          ls -la
+          test -f DEPS
+          test -f tools/git-sync-deps
+          test -f bin/fetch-gn
+          test -f bin/fetch-ninja
 
       - name: Sync dependencies
         shell: bash
@@ -22,7 +28,13 @@ jobs:
           cd skia-src
           python tools/git-sync-deps
 
-      - name: Fetch ninja
+      - name: Fetch GN
+        shell: bash
+        run: |
+          cd skia-src
+          python bin/fetch-gn
+
+      - name: Fetch Ninja
         shell: bash
         run: |
           cd skia-src
@@ -44,11 +56,11 @@ jobs:
             skia_use_libjpeg_turbo=false
           "
 
-      - name: Build
+      - name: Build skia
         shell: bash
         run: |
           cd skia-src
-          ninja -C out/Release skia
+          third_party/ninja/ninja -C out/Release skia
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
