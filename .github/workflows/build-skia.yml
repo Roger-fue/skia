@@ -1,4 +1,3 @@
-
 name: Build Skia Windows
 
 on:
@@ -96,8 +95,8 @@ jobs:
           # GPU rendering
           skia_enable_ganesh=true
           skia_enable_graphite=false
-          skia_use_gl=true
-          skia_use_vulkan=false
+          skia_use_gl=false
+          skia_use_vulkan=true
           skia_use_dawn=false
 
           # Windows font rendering
