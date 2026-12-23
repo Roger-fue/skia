@@ -198,14 +198,10 @@ jobs:
           $libs = @(Get-ChildItem out/Shared -Filter *.lib -Recurse)
 
           Write-Host "========== DLL =========="
-          $dlls | ForEach-Object {
-            Write-Host $_.FullName
-          }
+          $dlls | ForEach-Object { $_.FullName }
 
           Write-Host "========== LIB =========="
-          $libs | ForEach-Object {
-            Write-Host $_.FullName
-          }
+          $libs | ForEach-Object { $_.FullName }
 
           if ($dlls.Count -eq 0) {
             throw "No DLL generated"
@@ -215,14 +211,102 @@ jobs:
             throw "No LIB generated"
           }
 
-      # 10. Upload artifacts
+      # 10. Stage clean artifacts (bin\dl for DLLs, bin\lib for import/static LIBs)
+      - name: Stage artifacts
+        shell: pwsh
+        working-directory: skia-src
+        run: |
+          $stage = "artifact-staging"
+          if (Test-Path $stage) {
+            Remove-Item $stage -Recurse -Force
+          }
+
+          $dlOut = Join-Path $stage "bin\dl"
+          $libOut = Join-Path $stage "bin\lib"
+          $incOut = Join-Path $stage "include"
+          $modOut = Join-Path $stage "modules"
+
+          New-Item -ItemType Directory -Force -Path $dlOut, $libOut, $incOut, $modOut | Out-Null
+
+          $dllFiles = @(Get-ChildItem out/Shared -Filter *.dll -Recurse -File)
+          $libFiles = @(Get-ChildItem out/Shared -Filter *.lib -Recurse -File)
+
+          $dllBaseNames = @{}
+          foreach ($dll in $dllFiles) {
+            $dllBaseNames[$dll.BaseName.ToLowerInvariant()] = $true
+            $dst = Join-Path $dlOut $dll.Name
+            if (Test-Path $dst) {
+              Write-Warning "DLL name collision overwritten: $($dll.FullName)"
+            }
+            Copy-Item $dll.FullName -Destination $dst -Force
+          }
+
+          $importLibs = @()
+          $staticOrOtherLibs = @()
+
+          foreach ($lib in $libFiles) {
+            $key = $lib.BaseName.ToLowerInvariant()
+            $dst = Join-Path $libOut $lib.Name
+            if (Test-Path $dst) {
+              Write-Warning "LIB name collision overwritten: $($lib.FullName)"
+            }
+            Copy-Item $lib.FullName -Destination $dst -Force
+
+            if ($dllBaseNames.ContainsKey($key)) {
+              $importLibs += $lib.Name
+            }
+            else {
+              $staticOrOtherLibs += $lib.Name
+            }
+          }
+
+          Write-Host "Import LIBs (paired with DLLs in bin\dl): $($importLibs -join ', ')"
+          Write-Host "Other LIBs (kept in bin\lib for linking):  $($staticOrOtherLibs -join ', ')"
+
+          $excludedPlatformDirs = @("android", "ios", "mac", "tvos", "watchos", "wasm", "webgl", "wayland", "x11")
+
+          function Copy-FilteredHeaders([string]$srcRoot, [string]$dstRoot) {
+            $srcFull = (Resolve-Path $srcRoot).Path
+            Get-ChildItem $srcFull -Recurse -File -Include *.h, *.hpp, *.inc | ForEach-Object {
+              $rel = $_.FullName.Substring($srcFull.Length).TrimStart('\', '/')
+              $parts = $rel -split '[\\/]'
+              $skip = $false
+              foreach ($p in $parts) {
+                $lower = $p.ToLowerInvariant()
+                if ($excludedPlatformDirs -contains $lower -or $lower -match 'android|ios|darwin|metal|glx|egl') {
+                  $skip = $true
+                  break
+                }
+              }
+              if (-not $skip) {
+                $targetFile = Join-Path $dstRoot $rel
+                $targetDir = Split-Path $targetFile -Parent
+                if (!(Test-Path $targetDir)) {
+                  New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+                }
+                Copy-Item $_.FullName -Destination $targetFile -Force
+              }
+            }
+          }
+
+          Copy-FilteredHeaders "include" $incOut
+          Copy-FilteredHeaders "modules" $modOut
+
+          Get-ChildItem $incOut, $modOut -Recurse -File | Where-Object {
+            $_.Name -match '(?i)(android|ios|mac|metal)'
+          } | Remove-Item -Force
+
+          Write-Host "Staged files summary:"
+          Write-Host "  bin\\dl:  $((Get-ChildItem $dlOut -File).Count)"
+          Write-Host "  bin\\lib: $((Get-ChildItem $libOut -File).Count)"
+          Write-Host "  include: $((Get-ChildItem $incOut -Recurse -File).Count)"
+          Write-Host "  modules: $((Get-ChildItem $modOut -Recurse -File).Count)"
+
+      # 11. Upload artifacts
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: skia-windows-x64-shared
-          path: |
-            skia-src/out/Shared/
-            skia-src/include/
-            skia-src/modules/
+          path: skia-src/artifact-staging/
           if-no-files-found: error
           retention-days: 7
